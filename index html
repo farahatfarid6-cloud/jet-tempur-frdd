@@ -1,0 +1,398 @@
+```html
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Game Jet Tempur 3D</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <!-- Primary Three.js CDN with automatic fallback -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" onerror="loadFallbackThree()"></script>
+    <script>
+        function loadFallbackThree() {
+            if (window.THREE) return;
+            var script = document.createElement('script');
+            script.src = 'https://unpkg.com/three@0.128.0/build/three.min.js';
+            script.onerror = function () {
+                window.__threeLoadFailed = true;
+            };
+            document.head.appendChild(script);
+        }
+    </script>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: linear-gradient(180deg, #0284c7 0%, #38bdf8 55%, #bae6fd 100%);
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #gameCanvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            display: block;
+        }
+        .hud-panel {
+            background: rgba(15, 23, 42, 0.58);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(186, 230, 253, 0.35);
+            box-shadow: 0 6px 22px rgba(2, 6, 23, 0.28);
+            border-radius: 1rem;
+        }
+        /* Top safe offset so HUD telemetry stays clear of embedded headers and browser bars */
+        .hud-top-safe {
+            padding-top: max(14px, env(safe-area-inset-top));
+        }
+        .hud-top-card {
+            margin-top: 2px;
+        }
+        /* Hide desktop keyboard hints on touch devices or smaller viewports */
+        @media (pointer: coarse), (max-width: 900px) {
+            .keyboard-hint-bar {
+                display: none !important;
+            }
+        }
+        .crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+        }
+        /* Circular analog virtual joystick */
+        .joystick-base {
+            width: 128px;
+            height: 128px;
+            border-radius: 9999px;
+            background: rgba(15, 23, 42, 0.45);
+            border: 2px solid rgba(186, 230, 253, 0.55);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            box-shadow: inset 0 0 20px rgba(2, 6, 23, 0.45), 0 6px 18px rgba(2, 6, 23, 0.3);
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            touch-action: none;
+        }
+        .joystick-knob {
+            width: 54px;
+            height: 54px;
+            border-radius: 9999px;
+            background: radial-gradient(circle at 35% 35%, #e0f2fe, #0284c7);
+            border: 2px solid #ffffff;
+            box-shadow: 0 4px 14px rgba(2, 132, 199, 0.7);
+            position: absolute;
+            pointer-events: none;
+            transition: transform 0.08s ease-out;
+        }
+        .joystick-knob.dragging {
+            transition: none;
+        }
+        /* Circular action buttons */
+        .circle-btn {
+            border-radius: 9999px;
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            color: #ffffff;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            touch-action: none;
+            transition: transform 0.08s ease, background 0.15s ease, opacity 0.2s ease;
+            box-shadow: 0 6px 16px rgba(2, 6, 23, 0.32);
+        }
+        .circle-btn:active, .circle-btn.active {
+            transform: scale(0.92);
+        }
+        .btn-boost {
+            width: 66px;
+            height: 66px;
+            font-size: 11px;
+            background: rgba(15, 23, 42, 0.62);
+            border: 2px solid rgba(251, 191, 36, 0.9);
+            color: #fde68a;
+        }
+        .btn-boost.active {
+            background: rgba(217, 119, 6, 0.9);
+            color: #ffffff;
+        }
+        .btn-missile {
+            position: relative;
+            overflow: hidden;
+            width: 72px;
+            height: 72px;
+            font-size: 10px;
+            line-height: 1.15;
+            background: rgba(2, 132, 199, 0.68);
+            border: 2px solid rgba(186, 230, 253, 0.95);
+        }
+        .btn-missile.cooldown {
+            background: rgba(30, 41, 59, 0.78);
+            border-color: rgba(148, 163, 184, 0.55);
+            color: #cbd5e1;
+            opacity: 0.85;
+        }
+        .missile-bar {
+            position: absolute;
+            left: 0;
+            bottom: 0;
+            height: 5px;
+            width: 100%;
+            background: linear-gradient(90deg, #38bdf8, #fbbf24);
+            transition: width 0.08s linear;
+        }
+        .btn-fire {
+            width: 84px;
+            height: 84px;
+            font-size: 12px;
+            background: rgba(225, 29, 72, 0.82);
+            border: 2px solid rgba(254, 205, 211, 0.95);
+        }
+        .btn-fire.active {
+            background: rgba(244, 63, 94, 0.96);
+        }
+        /* Portrait orientation helper banner */
+        #rotateBanner {
+            display: none;
+        }
+        @media (orientation: portrait) and (max-width: 900px) {
+            #rotateBanner.show-banner {
+                display: inline-flex;
+            }
+        }
+        /* Compact landscape sizing on short viewports */
+        @media (max-height: 460px) {
+            .hud-top-safe {
+                padding-top: max(16px, env(safe-area-inset-top));
+            }
+            .joystick-base {
+                width: 104px;
+                height: 104px;
+            }
+            .joystick-knob {
+                width: 44px;
+                height: 44px;
+            }
+            .btn-fire {
+                width: 72px;
+                height: 72px;
+                font-size: 11px;
+            }
+            .btn-missile {
+                width: 62px;
+                height: 62px;
+            }
+            .btn-boost {
+                width: 58px;
+                height: 58px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Full-Viewport 3D Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- HUD & Controls Overlay -->
+    <div class="fixed inset-0 z-10 pointer-events-none px-2.5 sm:px-4 pb-2.5 sm:pb-4 hud-top-safe flex flex-col justify-between">
+        <!-- Top Telemetry HUD -->
+        <div class="flex flex-wrap sm:flex-nowrap justify-between items-start gap-1.5 sm:gap-2 w-full max-w-full">
+            <!-- Level & Targets Destroyed -->
+            <div class="hud-panel hud-top-card px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-white rounded-2xl shrink-0">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[9px] sm:text-[10px] uppercase tracking-wider sm:tracking-widest text-sky-300 font-semibold whitespace-nowrap">Target Hancur</span>
+                    <span id="levelBadge" class="text-[9px] sm:text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-amber-200 whitespace-nowrap">LVL 1</span>
+                </div>
+                <div class="flex items-baseline gap-1 mt-0.5">
+                    <span id="scoreDisplay" class="text-lg sm:text-3xl font-extrabold font-mono text-amber-400 leading-none">0</span>
+                    <span id="targetTotalDisplay" class="text-[11px] sm:text-xs text-slate-300 font-mono leading-none">/ 12</span>
+                </div>
+            </div>
+
+            <!-- Center Status / Portrait Rotation Hint -->
+            <div class="order-3 sm:order-2 w-full sm:w-auto sm:max-w-[44vw] flex flex-col items-center gap-1 min-w-0">
+                <div id="rotateBanner" class="show-banner pointer-events-auto hud-panel rounded-full px-2.5 py-0.5 items-center gap-1.5 text-[10px] text-amber-200 border border-amber-300/50 max-w-full">
+                    <span class="truncate">Putar ke horizontal (landscape) untuk layar penuh</span>
+                    <button id="btnDismissRotate" type="button" aria-label="Tutup petunjuk orientasi" class="text-sky-200 hover:text-white font-bold px-1 shrink-0 cursor-pointer">✕</button>
+                </div>
+                <div class="keyboard-hint-bar hidden lg:flex hud-panel rounded-full px-3.5 py-1 text-[11px] text-slate-100 whitespace-nowrap">
+                    <b class="text-sky-300">WASD / Panah</b> Kendali &nbsp;|&nbsp;
+                    <b class="text-amber-300">Shift</b> Boost &nbsp;|&nbsp;
+                    <b class="text-rose-300">Spasi</b> Tembak &nbsp;|&nbsp;
+                    <b class="text-cyan-300">E / F</b> Rudal
+                </div>
+            </div>
+
+            <!-- Utility Buttons & Speed / Altitude Telemetry -->
+            <div class="order-2 sm:order-3 flex items-start gap-1 sm:gap-2 shrink-0 ml-auto sm:ml-0">
+                <button id="btnMute" type="button" title="Suara Aktif / Nonaktif" aria-label="Suara Aktif / Nonaktif" class="pointer-events-auto hud-panel hud-top-card w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-sky-200 hover:text-white active:scale-95 transition cursor-pointer">
+                    <svg id="soundOnIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                    </svg>
+                    <svg id="soundOffIcon" class="hidden text-rose-300" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                        <line x1="23" y1="9" x2="17" y2="15"/>
+                        <line x1="17" y1="9" x2="23" y2="15"/>
+                    </svg>
+                </button>
+                <button id="btnFullscreen" type="button" title="Layar Penuh" aria-label="Layar Penuh" class="pointer-events-auto hud-panel hud-top-card w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-sky-200 hover:text-white active:scale-95 transition cursor-pointer">
+                    <svg id="fsExpandIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
+                        <path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
+                        <path d="M3 16v3a2 2 0 0 0 2 2h3"/>
+                        <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+                    </svg>
+                    <svg id="fsExitIcon" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M8 3v3a2 2 0 0 1-2 2H3"/>
+                        <path d="M21 8h-3a2 2 0 0 1-2-2V3"/>
+                        <path d="M3 16h3a2 2 0 0 1 2 2v3"/>
+                        <path d="M16 21v-3a2 2 0 0 1 2-2h3"/>
+                    </svg>
+                </button>
+                <button id="btnQuickRestart" type="button" title="Mulai Ulang" aria-label="Mulai Ulang" class="pointer-events-auto hud-panel hud-top-card w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-sky-200 hover:text-white active:scale-95 transition cursor-pointer">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                        <path d="M3 3v5h5"/>
+                    </svg>
+                </button>
+                <div class="hud-panel hud-top-card px-2.5 sm:px-3.5 py-2 sm:py-2.5 text-right text-white rounded-2xl shrink-0">
+                    <div class="text-[9px] sm:text-[10px] uppercase tracking-wider sm:tracking-widest text-sky-300 font-semibold whitespace-nowrap">Kecepatan</div>
+                    <div class="flex items-baseline justify-end gap-1 mt-0.5 whitespace-nowrap">
+                        <span id="speedDisplay" class="text-lg sm:text-3xl font-extrabold font-mono text-sky-100 leading-none">620</span>
+                        <span class="text-[10px] sm:text-[11px] text-sky-300 font-semibold leading-none">km/jam</span>
+                    </div>
+                    <div class="text-[10px] sm:text-[11px] text-slate-200 font-mono whitespace-nowrap mt-0.5">ALT: <span id="altDisplay">120</span>m</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Aim Crosshair -->
+        <div class="crosshair opacity-85">
+            <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+                <circle cx="24" cy="24" r="14" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="5 4"/>
+                <circle cx="24" cy="24" r="2.5" fill="#fbbf24"/>
+                <line x1="24" y1="2" x2="24" y2="8" stroke="#38bdf8" stroke-width="1.5"/>
+                <line x1="24" y1="40" x2="24" y2="46" stroke="#38bdf8" stroke-width="1.5"/>
+                <line x1="2" y1="24" x2="8" y2="24" stroke="#38bdf8" stroke-width="1.5"/>
+                <line x1="40" y1="24" x2="46" y2="24" stroke="#38bdf8" stroke-width="1.5"/>
+            </svg>
+        </div>
+
+        <!-- Bottom Controls -->
+        <div class="flex flex-col gap-2 w-full">
+            <div class="keyboard-hint-bar hidden md:flex justify-center">
+                <div class="hud-panel rounded-full px-4 py-1 text-[11px] text-slate-100">
+                    <b class="text-sky-300">WASD / Panah</b> Kendali &nbsp;|&nbsp;
+                    <b class="text-amber-300">Shift</b> Boost &nbsp;|&nbsp;
+                    <b class="text-rose-300">Spasi</b> Tembak &nbsp;|&nbsp;
+                    <b class="text-cyan-300">E / F</b> Rudal
+                </div>
+            </div>
+
+            <div class="flex justify-between items-end gap-3 w-full pointer-events-auto pb-1">
+                <!-- Bottom-Left Circular Analog Virtual Joystick -->
+                <div id="joystickBase" class="joystick-base shrink-0" aria-label="Joystick Arah">
+                    <div class="w-2.5 h-2.5 rounded-full bg-sky-200/50"></div>
+                    <div id="joystickKnob" class="joystick-knob"></div>
+                </div>
+
+                <!-- Bottom-Right Circular Action Buttons -->
+                <div class="flex flex-col items-end gap-2.5 shrink-0">
+                    <div class="flex items-center gap-2 sm:gap-2.5">
+                        <button id="btnMissile" type="button" class="circle-btn btn-missile">
+                            <span id="missileLabel" class="font-extrabold">RUDAL</span>
+                            <span id="missileSub" class="text-[8px] font-mono text-cyan-100">SIAP</span>
+                            <div id="missileBar" class="missile-bar" style="width: 100%;"></div>
+                        </button>
+                        <button id="btnBoost" type="button" class="circle-btn btn-boost">Boost</button>
+                    </div>
+                    <button id="btnFire" type="button" class="circle-btn btn-fire">Tembak</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mission-Clear Transition Banner -->
+    <div id="levelBanner" class="fixed inset-x-0 top-20 z-20 hidden justify-center px-4 pointer-events-none">
+        <div class="hud-panel rounded-2xl px-5 py-3.5 max-w-md w-full text-center text-white border border-amber-300/60">
+            <div id="levelBannerTag" class="text-[10px] font-extrabold uppercase tracking-widest text-amber-300">Misi Selesai</div>
+            <div id="levelBannerTitle" class="text-base sm:text-lg font-extrabold text-white mt-0.5">Memasuki Level 2</div>
+            <div id="levelBannerDesc" class="text-[11px] sm:text-xs text-sky-200 mt-0.5">16 target, manuver menghindar &amp; kecepatan lebih tinggi!</div>
+        </div>
+    </div>
+
+    <!-- Game Over / Crash Overlay -->
+    <div id="statusOverlay" class="fixed inset-0 z-20 hidden items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4">
+        <div class="hud-panel rounded-3xl p-7 max-w-xs w-full text-center text-white border border-sky-400/40">
+            <div id="statusIcon" class="text-5xl mb-2">💥</div>
+            <h2 id="statusTitle" class="text-2xl font-extrabold text-rose-400 mb-1.5">Pesawat Jatuh!</h2>
+            <p id="statusDesc" class="text-sm text-slate-200 mb-5">Pesawat menabrak pegunungan atau laut.</p>
+            <div class="bg-slate-900/65 rounded-2xl p-3 mb-5">
+                <div class="text-[11px] text-slate-300 uppercase tracking-wider">Target Hancur</div>
+                <div id="finalScore" class="text-2xl font-bold font-mono text-amber-400">0 / 12</div>
+                <div id="finalMissionSummary" class="text-[11px] text-sky-300 font-semibold mt-1">Level 1 • Total Hancur: 0</div>
+            </div>
+            <button id="btnRestart" type="button" class="w-full py-3 rounded-full bg-gradient-to-r from-sky-500 to-blue-600 font-bold text-white shadow-lg active:scale-95 transition cursor-pointer">
+                Main Lagi
+            </button>
+        </div>
+    </div>
+
+    <!-- WebGL / Script Fallback Error Overlay -->
+    <div id="errorOverlay" class="fixed inset-0 z-30 hidden items-center justify-center bg-slate-950/90 p-5">
+        <div class="hud-panel rounded-3xl p-6 max-w-sm w-full text-center text-white border border-rose-400/50">
+            <div class="text-4xl mb-2">⚠️</div>
+            <h2 class="text-lg font-bold text-rose-300 mb-2">Grafis 3D Tidak Dapat Dimuat</h2>
+            <p id="errorText" class="text-sm text-slate-200 mb-5">WebGL atau Three.js gagal dijalankan di perangkat ini.</p>
+            <button type="button" onclick="window.location.reload()" class="w-full py-2.5 rounded-full bg-sky-500 font-bold text-white cursor-pointer">
+                Muat Ulang
+            </button>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            'use strict';
+
+            // Base flight & combat constants
+            var BASE_TARGETS = 12;
+            var BASE_SPEED = 78;
+            var BOOST_SPEED = 152;
+            var SHOT_COOLDOWN = 0.14;
+            var MISSILE_COOLDOWN = 8.0;
+            var LEVEL_TRANSITION_DURATION = 2.0;
+
+            // 3D scene & entity collections
+            var scene, camera, renderer, jetGroup, leftFlame, rightFlame;
+            var targets = [];
+            var bullets = [];
+            var missiles = [];
+            var particles = [];
+
+            // Mission & flight physics state
+            var currentLevel = 1;
+            var targetsPerLev
